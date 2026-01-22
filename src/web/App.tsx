@@ -1,51 +1,272 @@
-import { useAnalytics, useAPI } from '@agentuity/react';
-import { type ChangeEvent, Fragment, useCallback, useState } from 'react';
+import { useAPI } from '@agentuity/react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import './App.css';
 
-const WORKBENCH_PATH = process.env.AGENTUITY_PUBLIC_WORKBENCH_PATH;
-const LANGUAGES = ['Spanish', 'French', 'German', 'Chinese'] as const;
-const MODELS = ['gpt-5-nano', 'gpt-5-mini', 'gpt-5'] as const;
-const DEFAULT_TEXT =
-	'Welcome to Agentuity! This translation agent shows what you can build with the platform. It connects to AI models through our gateway, tracks usage with thread state, and runs quality checks automatically. Try translating this text into different languages to see the agent in action, and check the terminal for more details.';
+interface Session {
+	id: string;
+	repo: string;
+	prompt?: string;
+	status: 'creating' | 'running' | 'stopped' | 'error';
+	url?: string;
+	createdAt: string;
+	error?: string;
+}
 
-export function App() {
-	const [text, setText] = useState(DEFAULT_TEXT);
-	const [toLanguage, setToLanguage] = useState<(typeof LANGUAGES)[number]>('Spanish');
-	const [model, setModel] = useState<(typeof MODELS)[number]>('gpt-5-nano');
+type SessionStatus = Session['status'];
 
-	// RESTful API hooks for translation operations
-	const { data: historyData, refetch: refetchHistory } = useAPI('GET /api/translate/history');
+const STATUS_COLORS: Record<SessionStatus, { bg: string; text: string; dot: string }> = {
+	creating: { bg: 'bg-yellow-900/50', text: 'text-yellow-400', dot: 'bg-yellow-400' },
+	running: { bg: 'bg-green-900/50', text: 'text-green-400', dot: 'bg-green-400' },
+	stopped: { bg: 'bg-gray-700/50', text: 'text-gray-400', dot: 'bg-gray-400' },
+	error: { bg: 'bg-red-900/50', text: 'text-red-400', dot: 'bg-red-400' },
+};
 
-	const { data: translateResult, invoke: translate, isLoading } = useAPI('POST /api/translate');
+function formatRelativeTime(dateString: string): string {
+	const date = new Date(dateString);
+	const now = new Date();
+	const diffMs = now.getTime() - date.getTime();
+	const diffSec = Math.floor(diffMs / 1000);
+	const diffMin = Math.floor(diffSec / 60);
+	const diffHour = Math.floor(diffMin / 60);
+	const diffDay = Math.floor(diffHour / 24);
 
-	const { invoke: clearHistory } = useAPI('DELETE /api/translate/history');
+	if (diffSec < 60) return 'just now';
+	if (diffMin < 60) return `${diffMin} min ago`;
+	if (diffHour < 24) return `${diffHour} hour${diffHour > 1 ? 's' : ''} ago`;
+	return `${diffDay} day${diffDay > 1 ? 's' : ''} ago`;
+}
 
-	const { track } = useAnalytics();
+function StatusBadge({ status }: { status: SessionStatus }) {
+	const colors = STATUS_COLORS[status];
+	return (
+		<span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium ${colors.bg} ${colors.text}`}>
+			<span className={`w-1.5 h-1.5 rounded-full ${colors.dot} ${status === 'creating' ? 'animate-pulse' : ''}`} />
+			{status.toUpperCase()}
+		</span>
+	);
+}
 
-	// Prefer fresh data from translation, fall back to initial fetch
-	const history = translateResult?.history ?? historyData?.history ?? [];
-	const threadId = translateResult?.threadId ?? historyData?.threadId;
+function CopyButton({ text, label }: { text: string; label?: string }) {
+	const [copied, setCopied] = useState(false);
 
-	const handleTranslate = useCallback(async () => {
-		track('translate', {
-			text,
-			toLanguage,
-			model,
-		});
-		await translate({ text, toLanguage, model });
-	}, [text, toLanguage, model, translate, track]);
-
-	const handleClearHistory = useCallback(async () => {
-		track('clear_history');
-		await clearHistory();
-		await refetchHistory();
-	}, [clearHistory, refetchHistory, track]);
+	const handleCopy = useCallback(async () => {
+		await navigator.clipboard.writeText(text);
+		setCopied(true);
+		setTimeout(() => setCopied(false), 2000);
+	}, [text]);
 
 	return (
-		<div className="text-white flex font-sans justify-center min-h-screen">
-			<div className="flex flex-col gap-4 max-w-3xl p-16 w-full">
+		<button
+			type="button"
+			onClick={handleCopy}
+			className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white rounded transition-colors"
+		>
+			{copied ? (
+				<>
+					<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+						<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+					</svg>
+					Copied!
+				</>
+			) : (
+				<>
+					<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+						<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+					</svg>
+					{label || 'Copy'}
+				</>
+			)}
+		</button>
+	);
+}
+
+function SessionCard({
+	session,
+	onDelete,
+	isDeleting,
+}: {
+	session: Session;
+	onDelete: (id: string) => void;
+	isDeleting: boolean;
+}) {
+	const attachCommand = session.url ? `opencode attach ${session.url}` : '';
+
+	return (
+		<div className="bg-gray-950 border border-gray-800 rounded-lg p-4 flex flex-col gap-3">
+			{/* Header row */}
+			<div className="flex items-center justify-between gap-4">
+				<div className="flex items-center gap-3 min-w-0">
+					<span className="text-cyan-400 text-lg">●</span>
+					<span className="text-white font-medium truncate">{session.repo}</span>
+				</div>
+				<div className="flex items-center gap-2 shrink-0">
+					<StatusBadge status={session.status} />
+					{session.url && (
+						<a
+							href={session.url}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-cyan-600 hover:bg-cyan-500 text-white rounded transition-colors font-medium"
+						>
+							Open Web UI
+							<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+							</svg>
+						</a>
+					)}
+				</div>
+			</div>
+
+			{/* Info row */}
+			<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400">
+				<span>Created: {formatRelativeTime(session.createdAt)}</span>
+				{session.url && (
+					<span className="truncate">
+						URL: <span className="text-gray-300">{session.url}</span>
+					</span>
+				)}
+			</div>
+
+			{/* Prompt if present */}
+			{session.prompt && (
+				<div className="text-xs text-gray-500 bg-gray-900 rounded px-3 py-2 border border-gray-800">
+					<span className="text-gray-400">Prompt:</span> {session.prompt}
+				</div>
+			)}
+
+			{/* Error if present */}
+			{session.error && (
+				<div className="text-xs text-red-400 bg-red-900/20 rounded px-3 py-2 border border-red-800">
+					<span className="font-medium">Error:</span> {session.error}
+				</div>
+			)}
+
+			{/* Attach command row */}
+			{session.url && (
+				<div className="flex items-center gap-2 bg-gray-900 rounded px-3 py-2 border border-gray-800">
+					<span className="text-xs text-gray-400 shrink-0">Attach:</span>
+					<code className="text-xs text-cyan-300 font-mono truncate flex-1">{attachCommand}</code>
+					<CopyButton text={attachCommand} />
+				</div>
+			)}
+
+			{/* Actions row */}
+			<div className="flex items-center justify-end gap-2 pt-1 border-t border-gray-800">
+				<button
+					type="button"
+					onClick={() => onDelete(session.id)}
+					disabled={isDeleting}
+					className="inline-flex items-center gap-1 px-3 py-1.5 text-xs bg-red-900/50 hover:bg-red-800 text-red-300 hover:text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					{isDeleting ? (
+						<>
+							<svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+								<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+								<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+							</svg>
+							Deleting...
+						</>
+					) : (
+						<>
+							<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+							</svg>
+							Delete
+						</>
+					)}
+				</button>
+			</div>
+		</div>
+	);
+}
+
+export function App() {
+	// Generate unique IDs for form elements
+	const repoId = useId();
+	const tokenId = useId();
+	const promptId = useId();
+
+	// Form state
+	const [repo, setRepo] = useState('');
+	const [githubToken, setGithubToken] = useState('');
+	const [prompt, setPrompt] = useState('');
+
+	// Sessions state
+	const [sessions, setSessions] = useState<Session[]>([]);
+	const [isLoadingSessions, setIsLoadingSessions] = useState(true);
+	const [isCreating, setIsCreating] = useState(false);
+
+	// Delete tracking
+	const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+
+	// Fetch sessions
+	const fetchSessions = useCallback(async () => {
+		try {
+			const response = await fetch('/api/sessions');
+			if (response.ok) {
+				const data = await response.json();
+				setSessions(data.sessions ?? []);
+			}
+		} catch {
+			// Silently fail on fetch errors
+		} finally {
+			setIsLoadingSessions(false);
+		}
+	}, []);
+
+	// Initial fetch and polling
+	useEffect(() => {
+		fetchSessions();
+		const interval = setInterval(fetchSessions, 5000);
+		return () => clearInterval(interval);
+	}, [fetchSessions]);
+
+	const handleCreateSession = useCallback(async () => {
+		if (!repo.trim()) return;
+
+		setIsCreating(true);
+		try {
+			const response = await fetch('/api/sessions', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					repo: repo.trim(),
+					githubToken: githubToken.trim() || undefined,
+					prompt: prompt.trim() || undefined,
+				}),
+			});
+
+			if (response.ok) {
+				// Clear form and refresh
+				setRepo('');
+				setPrompt('');
+				// Keep githubToken for convenience within same session
+				await fetchSessions();
+			}
+		} finally {
+			setIsCreating(false);
+		}
+	}, [repo, githubToken, prompt, fetchSessions]);
+
+	const handleDeleteSession = useCallback(async (id: string) => {
+		setDeletingIds((prev) => new Set(prev).add(id));
+		try {
+			await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
+			await fetchSessions();
+		} finally {
+			setDeletingIds((prev) => {
+				const next = new Set(prev);
+				next.delete(id);
+				return next;
+			});
+		}
+	}, [fetchSessions]);
+
+	return (
+		<div className="text-white flex font-sans justify-center min-h-screen bg-black">
+			<div className="flex flex-col gap-6 max-w-4xl p-8 w-full">
 				{/* Header */}
-				<div className="items-center flex flex-col gap-2 justify-center mb-8 relative text-center">
+				<div className="items-center flex flex-col gap-2 justify-center mb-4 relative text-center">
 					<svg
 						aria-hidden="true"
 						className="h-auto mb-4 w-12"
@@ -69,316 +290,141 @@ export function App() {
 						/>
 					</svg>
 
-					<h1 className="text-5xl font-thin">Welcome to Agentuity</h1>
+					<h1 className="text-4xl font-thin">OpenCode Runner</h1>
 
 					<p className="text-gray-400 text-lg">
-						The <span className="italic font-serif">Full-Stack</span> Platform for AI Agents
+						Spin up OpenCode sessions in isolated sandboxes
 					</p>
 				</div>
 
-				{/* Translate Form */}
-				<div className="bg-black border border-gray-900 text-gray-400 rounded-lg p-8 shadow-2xl flex flex-col gap-6 ">
-					<div className="items-center flex flex-wrap gap-1.5">
-						Translate to
-						<select
-							className="appearance-none bg-transparent border-0 border-b border-dashed border-gray-700 text-white cursor-pointer font-normal outline-none hover:border-b-cyan-400 focus:border-b-cyan-400 -mb-0.5"
-							disabled={isLoading}
-							onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-								setToLanguage(e.currentTarget.value as (typeof LANGUAGES)[number])
-							}
-							value={toLanguage}
-						>
-							{LANGUAGES.map((lang) => (
-								<option key={lang} value={lang}>
-									{lang}
-								</option>
-							))}
-						</select>
-						using
-						<select
-							className="appearance-none bg-transparent border-0 border-b border-dashed border-gray-700 text-white cursor-pointer font-normal outline-none hover:border-b-cyan-400 focus:border-b-cyan-400 -mb-0.5"
-							disabled={isLoading}
-							onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-								setModel(e.currentTarget.value as (typeof MODELS)[number])
-							}
-							value={model}
-						>
-							<option value="gpt-5-nano">GPT-5 Nano</option>
-							<option value="gpt-5-mini">GPT-5 Mini</option>
-							<option value="gpt-5">GPT-5</option>
-						</select>
-						<div className="relative group ml-auto z-0">
-							<div className="absolute inset-0 bg-linear-to-r from-cyan-700 via-blue-500 to-purple-600 rounded-lg blur-xl opacity-75 group-hover:blur-2xl group-hover:opacity-100 transition-all duration-700" />
+				{/* Create Session Form */}
+				<div className="bg-black border border-gray-800 rounded-lg p-6 shadow-2xl flex flex-col gap-4">
+					<h2 className="text-xl font-medium text-white">Create New Session</h2>
 
-							<div className="absolute inset-0 bg-cyan-500/50 rounded-lg blur-3xl opacity-50" />
+					<div className="grid gap-4">
+						{/* Repo input */}
+						<div className="flex flex-col gap-1.5">
+							<label htmlFor={repoId} className="text-sm text-gray-400">
+								GitHub Repo <span className="text-red-400">*</span>
+							</label>
+							<input
+								id={repoId}
+								type="text"
+								value={repo}
+								onChange={(e) => setRepo(e.target.value)}
+								placeholder="owner/repo"
+								disabled={isCreating}
+								className="bg-gray-950 border border-gray-800 rounded-md text-white py-2.5 px-3 text-sm placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent disabled:opacity-50"
+							/>
+						</div>
 
-							<button
-								className="relative font-semibold text-white px-4 py-2 bg-gray-950 rounded-lg shadow-2xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-								disabled={isLoading}
-								onClick={handleTranslate}
-								type="button"
-								data-loading={isLoading}
-							>
-								{isLoading ? 'Translating' : 'Translate'}
-							</button>
+						{/* GitHub Token input */}
+						<div className="flex flex-col gap-1.5">
+							<label htmlFor={tokenId} className="text-sm text-gray-400">
+								GitHub Token <span className="text-gray-600">(optional, for private repos)</span>
+							</label>
+							<input
+								id={tokenId}
+								type="password"
+								value={githubToken}
+								onChange={(e) => setGithubToken(e.target.value)}
+								placeholder="ghp_xxxxxxxxxxxx"
+								disabled={isCreating}
+								className="bg-gray-950 border border-gray-800 rounded-md text-white py-2.5 px-3 text-sm placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent disabled:opacity-50 font-mono"
+							/>
+						</div>
+
+						{/* Prompt textarea */}
+						<div className="flex flex-col gap-1.5">
+							<label htmlFor={promptId} className="text-sm text-gray-400">
+								Prompt <span className="text-gray-600">(optional)</span>
+							</label>
+							<textarea
+								id={promptId}
+								value={prompt}
+								onChange={(e) => setPrompt(e.target.value)}
+								placeholder="Enter your task or instructions for OpenCode..."
+								disabled={isCreating}
+								rows={3}
+								className="bg-gray-950 border border-gray-800 rounded-md text-white py-2.5 px-3 text-sm placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent disabled:opacity-50 resize-y min-h-[80px]"
+							/>
 						</div>
 					</div>
 
-					<textarea
-						className="text-sm bg-gray-950 border border-gray-800 rounded-md text-white resize-y py-3 px-4 min-h-28 focus:outline-cyan-500 focus:outline-2 focus:outline-offset-2 z-10"
-						disabled={isLoading}
-						onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setText(e.currentTarget.value)}
-						placeholder="Enter text to translate..."
-						rows={4}
-						value={text}
-					/>
+					{/* Submit button */}
+					<div className="flex justify-end pt-2">
+						<div className="relative group">
+							<div className="absolute inset-0 bg-gradient-to-r from-cyan-700 via-blue-500 to-purple-600 rounded-lg blur-xl opacity-75 group-hover:blur-2xl group-hover:opacity-100 transition-all duration-700" />
+							<div className="absolute inset-0 bg-cyan-500/50 rounded-lg blur-3xl opacity-50" />
+							<button
+								type="button"
+								onClick={handleCreateSession}
+								disabled={isCreating || !repo.trim()}
+								className="relative font-semibold text-white px-6 py-2.5 bg-gray-950 rounded-lg shadow-2xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+							>
+								{isCreating ? (
+									<>
+										<svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+											<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+											<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+										</svg>
+										Creating...
+									</>
+								) : (
+									<>
+										<svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+											<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+										</svg>
+										Create Session
+									</>
+								)}
+							</button>
+						</div>
+					</div>
+				</div>
 
-					{/* Translation Result */}
-					{isLoading ? (
-						<div
-							className="text-sm bg-gray-950 border border-gray-800 rounded-md text-gray-600 py-3 px-4"
-							data-loading
-						/>
-					) : !translateResult?.translation ? (
-						<div className="text-sm bg-gray-950 border border-gray-800 rounded-md text-gray-600 py-3 px-4">
-							Translation will appear here
+				{/* Sessions List */}
+				<div className="bg-black border border-gray-800 rounded-lg p-6 flex flex-col gap-4">
+					<div className="flex items-center justify-between">
+						<h2 className="text-xl font-medium text-white">Active Sessions</h2>
+						{isLoadingSessions && (
+							<span className="text-xs text-gray-500 flex items-center gap-1">
+								<svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+									<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+									<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+								</svg>
+								Refreshing...
+							</span>
+						)}
+					</div>
+
+					{sessions.length === 0 ? (
+						<div className="bg-gray-950 border border-gray-800 rounded-lg p-8 text-center">
+							<div className="text-gray-500 mb-2">
+								<svg className="w-12 h-12 mx-auto mb-3 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+								</svg>
+							</div>
+							<p className="text-gray-400 text-sm">No active sessions</p>
+							<p className="text-gray-600 text-xs mt-1">Create a new session to get started</p>
 						</div>
 					) : (
 						<div className="flex flex-col gap-3">
-							<div className="text-sm bg-gray-950 border border-gray-800 rounded-md text-cyan-500 py-3 px-4">
-								{translateResult.translation}
-							</div>
-
-							<div className="text-gray-500 flex text-xs gap-4">
-								{translateResult.tokens > 0 && (
-									<span>
-										Tokens{' '}
-										<strong className="text-gray-400">{translateResult.tokens}</strong>
-									</span>
-								)}
-
-								{translateResult.threadId && (
-									<span className="group border-b border-dashed border-gray-700 cursor-help relative transition-colors duration-200 hover:border-b-cyan-400">
-										<span>
-											Thread{' '}
-											<strong className="text-gray-400">
-												{translateResult.threadId.slice(0, 12)}...
-											</strong>
-										</span>
-
-										{/* Pop-up */}
-										<div className="group-hover:flex hidden absolute left-1/2 -translate-x-1/2 bg-gray-900 border border-gray-800 rounded-lg p-4 leading-normal z-10 mb-2 shadow-2xl text-left w-72 bottom-full flex-col gap-2">
-											<div className="text-base text-white font-semibold">Thread ID</div>
-
-											<p className="text-gray-400">
-												Your{' '}
-												<strong className="text-gray-200">conversation context</strong>{' '}
-												that persists across requests. All translations share this
-												thread, letting the agent remember history.
-											</p>
-
-											<p className="text-gray-400">
-												Each request gets a unique session ID, but the{' '}
-												<strong className="text-gray-200">thread stays the same</strong>
-												.
-											</p>
-										</div>
-									</span>
-								)}
-
-								{translateResult.sessionId && (
-									<span className="group border-b border-dashed border-gray-700 cursor-help relative transition-colors duration-200 hover:border-b-cyan-400">
-										<span>
-											Session{' '}
-											<strong className="text-gray-400">
-												{translateResult.sessionId.slice(0, 12)}...
-											</strong>
-										</span>
-
-										{/* Pop-up */}
-										<div className="group-hover:flex hidden absolute left-1/2 -translate-x-1/2 -translate-y-2 bg-gray-900 border border-gray-800 rounded-lg p-4 leading-normal z-10 shadow-2xl text-left w-72 bottom-full flex-col gap-2">
-											<div className="text-base text-white font-semibold">
-												Session ID
-											</div>
-
-											<p className="text-gray-400">
-												A <strong className="text-gray-200">unique identifier</strong>{' '}
-												for this specific request. Useful for debugging and tracing
-												individual operations in your agent logs.
-											</p>
-
-											<p className="text-gray-400">
-												Unlike threads, sessions are{' '}
-												<strong className="text-gray-200">unique per request</strong>.
-											</p>
-										</div>
-									</span>
-								)}
-							</div>
+							{sessions.map((session) => (
+								<SessionCard
+									key={session.id}
+									session={session}
+									onDelete={handleDeleteSession}
+									isDeleting={deletingIds.has(session.id)}
+								/>
+							))}
 						</div>
 					)}
 				</div>
 
-				<div className="bg-black border border-gray-900 rounded-lg p-8 flex flex-col gap-6">
-					<div className="items-center flex justify-between">
-						<h3 className="text-white text-xl font-normal">Recent Translations</h3>
-
-						{history.length > 0 && (
-							<button
-								className="bg-transparent border border-gray-900 rounded text-gray-500 cursor-pointer text-xs transition-all duration-200 py-1.5 px-3 hover:bg-gray-900 hover:border-gray-700 hover:text-white"
-								onClick={handleClearHistory}
-								type="button"
-							>
-								Clear
-							</button>
-						)}
-					</div>
-
-					<div className="bg-gray-950 rounded-md">
-						{history.length > 0 ? (
-							[...history].reverse().map((entry, index) => (
-								<button
-									key={`${entry.timestamp}-${index}`}
-									type="button"
-									tabIndex={0}
-									className="group items-center grid w-full text-xs gap-3 py-2 px-3 rounded cursor-help relative transition-colors duration-150 hover:bg-gray-900 focus:outline-none grid-cols-[minmax(0,min-content)_auto_1fr_auto] text-left"
-									aria-label={`Translation from ${entry.text} to ${entry.toLanguage}: ${entry.translation}`}
-								>
-									<span className="text-gray-400 truncate">{entry.text}</span>
-
-									<span className="text-gray-700 flex items-center gap-1">
-										→
-										<span className="bg-gray-900 border border-gray-800 rounded text-gray-400 text-center py-0.5 px-1">
-											{entry.toLanguage}
-										</span>
-									</span>
-
-									<span className="text-gray-400 truncate">{entry.translation}</span>
-
-									<span className="text-gray-600">{entry.sessionId.slice(0, 12)}...</span>
-
-									{/* Pop-up */}
-									<div className="group-hover:grid hidden absolute left-1/2 -translate-x-1/2 bg-gray-900 border border-gray-800 rounded-lg p-4 leading-normal z-10 mb-2 shadow-2xl text-left bottom-full gap-2 grid-cols-[auto_1fr_auto]">
-										{[
-											{
-												label: 'Model',
-												value: entry.model,
-												description: null,
-											},
-											{
-												label: 'Tokens',
-												value: entry.tokens,
-												description: null,
-											},
-											{
-												label: 'Thread',
-												value: `${threadId?.slice(0, 12)}...`,
-												description: '(Same for all)',
-											},
-											{
-												label: 'Session',
-												value: `${entry.sessionId.slice(0, 12)}...`,
-												description: '(Unique)',
-											},
-										].map((item) => (
-											<Fragment key={item.label}>
-												<span className="text-gray-500">{item.label}</span>
-												<span className="text-gray-200 font-medium">{item.value}</span>
-												<span className="text-gray-500 text-xs">
-													{item.description}
-												</span>
-											</Fragment>
-										))}
-									</div>
-								</button>
-							))
-						) : (
-							<div className="text-gray-600 text-sm py-2 px-3">History will appear here</div>
-						)}
-					</div>
-				</div>
-
-				<div className="bg-black border border-gray-900 rounded-lg p-8">
-					<h3 className="text-white text-xl font-normal leading-none m-0 mb-6">Next Steps</h3>
-
-					<div className="flex flex-col gap-6">
-						{[
-							{
-								key: 'customize-agent',
-								title: 'Customize your agent',
-								text: (
-									<>
-										Edit <code className="text-white">src/agent/translate/agent.ts</code>{' '}
-										to change how your agent responds.
-									</>
-								),
-							},
-							{
-								key: 'add-routes',
-								title: 'Add new API routes',
-								text: (
-									<>
-										Create new files in <code className="text-white">src/api/</code> to
-										expose more endpoints.
-									</>
-								),
-							},
-							{
-								key: 'update-frontend',
-								title: 'Update the frontend',
-								text: (
-									<>
-										Modify <code className="text-white">src/web/App.tsx</code> to build
-										your custom UI with Tailwind CSS.
-									</>
-								),
-							},
-							WORKBENCH_PATH
-								? {
-										key: 'workbench',
-										title: (
-											<>
-												Try{' '}
-												<a href={WORKBENCH_PATH} className="underline relative">
-													Workbench
-												</a>
-											</>
-										),
-										text: <>Test the translate agent directly in the dev UI.</>,
-									}
-								: null,
-						]
-							.filter((step): step is NonNullable<typeof step> => Boolean(step))
-							.map((step) => (
-								<div key={step.key} className="items-start flex gap-3">
-									<div className="items-center bg-green-950 border border-green-500 rounded flex size-4 shrink-0 justify-center">
-										<svg
-											aria-hidden="true"
-											className="size-2.5"
-											fill="none"
-											height="24"
-											stroke="var(--color-green-500)"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth="2"
-											viewBox="0 0 24 24"
-											width="24"
-											xmlns="http://www.w3.org/2000/svg"
-										>
-											<path d="M20 6 9 17l-5-5"></path>
-										</svg>
-									</div>
-
-									<div>
-										<h4 className="text-white text-sm font-normal -mt-0.5 mb-0.5">
-											{step.title}
-										</h4>
-
-										<p className="text-gray-400 text-xs">{step.text}</p>
-									</div>
-								</div>
-							))}
-					</div>
+				{/* Footer */}
+				<div className="text-center text-xs text-gray-600 py-4">
+					Sessions auto-refresh every 5 seconds
 				</div>
 			</div>
 		</div>

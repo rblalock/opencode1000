@@ -228,8 +228,8 @@ if (isDevelopment() && process.env.VITE_PORT) {
 }
 
 // Mount API routes
-const { default: router_0 } = await import('../api/index.js');
-app.route('/api', router_0);
+const { default: router_0 } = await import('../api/sessions.js');
+app.route('/api/sessions', router_0);
 
 const hasWorkbenchConfig = true;
 const hasWorkbench = isDevelopment() && hasWorkbenchConfig;
