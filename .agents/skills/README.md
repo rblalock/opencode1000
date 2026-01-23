@@ -11,7 +11,7 @@ Learn more at the [Agent Skills Specification](https://agentskills.io/specificat
 
 ## Generated From
 
-- **CLI Version**: 0.1.24
+- **CLI Version**: 0.1.25
 - **Generated**: 2026-01-22
 - **Total Skills**: 148
 

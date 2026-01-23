@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-cloud-storage-get
 description: Show details about a specific storage bucket. Requires authentication. Use for Agentuity cloud platform operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 argument-hint: "<name>"

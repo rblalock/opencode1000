@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-cloud-db-create
 description: Create a new database resource. Requires authentication. Use for Agentuity cloud platform operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 metadata:
@@ -33,7 +33,7 @@ agentuity cloud db create [options]
 
 ## Examples
 
-Create new item:
+Create new database:
 
 ```bash
 bunx @agentuity/cli cloud db create
@@ -45,13 +45,13 @@ Run new command:
 bunx @agentuity/cli cloud db new
 ```
 
-Create new item:
+Create new database:
 
 ```bash
 bunx @agentuity/cli cloud db create --name my-db
 ```
 
-Create new item:
+Create new database:
 
 ```bash
 bunx @agentuity/cli --dry-run cloud db create

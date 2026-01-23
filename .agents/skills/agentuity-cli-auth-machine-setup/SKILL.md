@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-auth-machine-setup
 description: "Set up machine authentication by uploading a public key for self-hosted infrastructure. Requires authentication. Use for managing authentication credentials"
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 metadata:

@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-cloud-sandbox-create
 description: Create an interactive sandbox for multiple executions. Requires authentication. Use for Agentuity cloud platform operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 metadata:

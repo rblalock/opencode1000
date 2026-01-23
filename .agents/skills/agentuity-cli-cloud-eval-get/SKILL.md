@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-cloud-eval-get
 description: Get details about a specific eval. Requires authentication. Use for Agentuity cloud platform operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 argument-hint: "<eval_id>"

@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-cloud-sandbox-download
 description: Download files from a sandbox as a compressed archive. Requires authentication. Use for Agentuity cloud platform operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 argument-hint: "<sandboxId> <output>"
@@ -37,7 +37,7 @@ agentuity cloud sandbox download <sandboxId> <output> [options]
 | Option | Type | Required | Default | Description |
 |--------|------|----------|---------|-------------|
 | `--path` | string | Yes | - | Path in sandbox to download (defaults to root) |
-| `--format` | string | No | `"tar.gz"` | Archive format (zip or tar.gz) |
+| `--format` | string | Yes | - | Archive format (auto-detected from filename if not specified) |
 
 ## Examples
 

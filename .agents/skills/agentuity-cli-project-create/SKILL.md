@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-project-create
 description: Create a new project. Use for project management operations
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 metadata:
@@ -39,19 +39,19 @@ agentuity project create [options]
 
 ## Examples
 
-Create new item:
+Create new project:
 
 ```bash
 bunx @agentuity/cli project create
 ```
 
-Create new item:
+Create new project:
 
 ```bash
 bunx @agentuity/cli project create --name my-ai-agent
 ```
 
-Create new item:
+Create new project:
 
 ```bash
 bunx @agentuity/cli project create --name customer-service-bot --dir ~/projects/agent

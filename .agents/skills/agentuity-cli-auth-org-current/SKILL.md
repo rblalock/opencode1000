@@ -1,7 +1,7 @@
 ---
 name: agentuity-cli-auth-org-current
 description: Show the current default organization. Use for managing authentication credentials
-version: "0.1.24"
+version: "0.1.25"
 license: Apache-2.0
 allowed-tools: "Bash(agentuity:*)"
 metadata:
