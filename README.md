@@ -2,6 +2,8 @@
 
 Spin up isolated [OpenCode](https://opencode.ai) coding sessions in Agentuity sandboxes. Each session gets its own environment with a cloned GitHub repo and running OpenCode server.
 
+Video Here: https://x.com/rblalock/status/2014494798804140120
+
 ## Why
 
 - **Isolated environments** - Each session runs in its own sandbox with dedicated resources
