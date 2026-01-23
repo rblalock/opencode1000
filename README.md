@@ -1,147 +1,86 @@
-# opencode1000
+# OpenCode Runner
 
-A new Agentuity project created with `agentuity create`.
+Spin up isolated [OpenCode](https://opencode.ai) coding sessions in Agentuity sandboxes. Each session gets its own environment with a cloned GitHub repo and running OpenCode server.
 
-## What You Get
+## Why
 
-A fully configured Agentuity project with:
+- **Isolated environments** - Each session runs in its own sandbox with dedicated resources
+- **No local setup** - Clone any GitHub repo and start coding immediately in the cloud
+- **Persistent sessions** - Sessions stay running (2hr idle timeout) so you can disconnect and reconnect
+- **Web + CLI access** - Use the web UI or attach via `opencode attach <url>`
 
-- ✅ **TypeScript** - Full type safety out of the box
-- ✅ **Bun runtime** - Fast JavaScript runtime and package manager
-- ✅ **Hot reload** - Development server with auto-rebuild
-- ✅ **Example agent** - Sample "hello" agent to get started
-- ✅ **React frontend** - Pre-configured web interface
-- ✅ **API routes** - Example API endpoints
-- ✅ **Type checking** - TypeScript configuration ready to go
+## How It Works
 
-## Project Structure
+1. **Create a session** - Provide a GitHub repo (and optional token for private repos)
+2. **Sandbox spins up** - Agentuity creates an isolated environment with git, gh CLI, and OpenCode pre-installed
+3. **Repo clones & server starts** - The repo is cloned and OpenCode server launches automatically
+4. **Connect** - Use the web UI link or attach from your terminal
 
 ```
-my-app/
-├── src/
-│   ├── agent/            # Agent definitions
-│   │   └── hello/
-│   │       ├── agent.ts  # Example agent
-│   │       └── index.ts  # Default exports
-│   ├── api/              # API definitions
-│   │   └── index.ts      # Example routes
-│   └── web/              # React web application
-│       ├── public/       # Static assets
-│       ├── App.tsx       # Main React component
-│       ├── frontend.tsx  # Entry point
-│       └── index.html    # HTML template
-├── AGENTS.md             # Agent guidelines
-├── app.ts                # Application entry point
-├── tsconfig.json         # TypeScript configuration
-├── package.json          # Dependencies and scripts
-└── README.md             # Project documentation
+┌─────────────┐     ┌─────────────────────────────────────────┐
+│   Web UI    │────▶│           Agentuity Sandbox             │
+│  (React)    │     │  ┌─────────────────────────────────┐    │
+└─────────────┘     │  │  OpenCode Server (:4096)        │    │
+                    │  │  └── cloned repo                │    │
+┌─────────────┐     │  └─────────────────────────────────┘    │
+│ opencode    │────▶│                                         │
+│ attach      │     │  Resources: 2GB RAM, 2 CPU cores        │
+└─────────────┘     │  Timeout: 2hr idle                      │
+                    └─────────────────────────────────────────┘
 ```
 
-## Available Commands
+## Usage
 
-After creating your project, you can run:
+### Web UI
 
-### Development
+1. Open the app in your browser
+2. Enter a GitHub repo (e.g., `owner/repo`)
+3. Add a GitHub token if it's a private repo
+4. Optionally add an initial prompt
+5. Click "Create Session"
+6. Once ready, click "Open Web UI" to access OpenCode
+
+### CLI
+
+Attach to a running session from your terminal:
 
 ```bash
-bun dev
+opencode attach https://s<sandbox-id>.agentuity.run
 ```
 
-Starts the development server at `http://localhost:3500`
+## API
 
-### Build
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/sessions` | GET | List all sessions |
+| `/api/sessions` | POST | Create a new session |
+| `/api/sessions/:id` | GET | Get session details |
+| `/api/sessions/:id` | DELETE | Delete session and sandbox |
+
+### Create Session
 
 ```bash
-bun build
+curl -X POST /api/sessions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo": "owner/repo",
+    "githubToken": "ghp_xxx",
+    "prompt": "optional initial prompt"
+  }'
 ```
 
-Compiles your application into the `.agentuity/` directory
-
-### Type Check
+## Development
 
 ```bash
-bun typecheck
+bun dev      # Start dev server at http://localhost:3500
+bun build    # Build for production
+bun deploy   # Deploy to Agentuity cloud
 ```
 
-Runs TypeScript type checking
+## Tech Stack
 
-### Deploy to Agentuity
-
-```bash
-bun run deploy
-```
-
-Deploys your application to the Agentuity cloud
-
-## Next Steps
-
-After creating your project:
-
-1. **Customize the example agent** - Edit `src/agent/hello/agent.ts`
-2. **Add new agents** - Create new folders in `src/agent/`
-3. **Add new APIs** - Create new folders in `src/api/`
-4. **Add Web files** - Create new routes in `src/web/`
-5. **Customize the UI** - Edit `src/web/app.tsx`
-6. **Configure your app** - Modify `app.ts` to add middleware, configure services, etc.
-
-## Creating Custom Agents
-
-Create a new agent by adding a folder in `src/agent/`:
-
-```typescript
-// src/agent/my-agent/agent.ts
-import { createAgent } from '@agentuity/runtime';
-import { s } from '@agentuity/schema';
-
-const agent = createAgent({
-	description: 'My amazing agent',
-	schema: {
-		input: s.object({
-			name: s.string(),
-		}),
-		output: s.string(),
-	},
-	handler: async (_ctx, { name }) => {
-		return `Hello, ${name}! This is my custom agent.`;
-	},
-});
-
-export default agent;
-```
-
-## Adding API Routes
-
-Create custom routes in `src/api/`:
-
-```typescript
-// src/api/my-agent/route.ts
-import { createRouter } from '@agentuity/runtime';
-import myAgent from './agent';
-
-const router = createRouter();
-
-router.get('/', async (c) => {
-	const result = await myAgent.run({ message: 'Hello!' });
-	return c.json(result);
-});
-
-router.post('/', myAgent.validator(), async (c) => {
-	const data = c.req.valid('json');
-	const result = await myAgent.run(data);
-	return c.json(result);
-});
-
-export default router;
-```
-
-## Learn More
-
-- [Agentuity Documentation](https://agentuity.dev)
-- [Bun Documentation](https://bun.sh/docs)
-- [Hono Documentation](https://hono.dev/)
-- [Zod Documentation](https://zod.dev/)
-
-## Requirements
-
-- [Bun](https://bun.sh/) v1.0 or higher
-- TypeScript 5+
+- **Runtime**: [Bun](https://bun.sh) + [Agentuity](https://agentuity.dev)
+- **Frontend**: React 19 + Tailwind CSS
+- **API**: Hono router with Zod validation
+- **Storage**: Agentuity KV for session persistence
+- **Sandboxes**: Agentuity cloud sandboxes with `opencode:latest` runtime

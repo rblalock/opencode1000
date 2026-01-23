@@ -1,24 +1,36 @@
-import { useAPI } from '@agentuity/react';
-import { useCallback, useEffect, useId, useState } from 'react';
-import './App.css';
+import { useAPI } from "@agentuity/react";
+import { useCallback, useId, useState } from "react";
+import "./App.css";
 
 interface Session {
 	id: string;
 	repo: string;
 	prompt?: string;
-	status: 'creating' | 'running' | 'stopped' | 'error';
+	status: "creating" | "running" | "stopped" | "error";
 	url?: string;
+	ready?: boolean;
 	createdAt: string;
 	error?: string;
 }
 
-type SessionStatus = Session['status'];
+type SessionStatus = Session["status"];
 
-const STATUS_COLORS: Record<SessionStatus, { bg: string; text: string; dot: string }> = {
-	creating: { bg: 'bg-yellow-900/50', text: 'text-yellow-400', dot: 'bg-yellow-400' },
-	running: { bg: 'bg-green-900/50', text: 'text-green-400', dot: 'bg-green-400' },
-	stopped: { bg: 'bg-gray-700/50', text: 'text-gray-400', dot: 'bg-gray-400' },
-	error: { bg: 'bg-red-900/50', text: 'text-red-400', dot: 'bg-red-400' },
+const STATUS_COLORS: Record<
+	SessionStatus,
+	{ bg: string; text: string; dot: string }
+> = {
+	creating: {
+		bg: "bg-yellow-900/50",
+		text: "text-yellow-400",
+		dot: "bg-yellow-400",
+	},
+	running: {
+		bg: "bg-green-900/50",
+		text: "text-green-400",
+		dot: "bg-green-400",
+	},
+	stopped: { bg: "bg-gray-700/50", text: "text-gray-400", dot: "bg-gray-400" },
+	error: { bg: "bg-red-900/50", text: "text-red-400", dot: "bg-red-400" },
 };
 
 function formatRelativeTime(dateString: string): string {
@@ -30,17 +42,21 @@ function formatRelativeTime(dateString: string): string {
 	const diffHour = Math.floor(diffMin / 60);
 	const diffDay = Math.floor(diffHour / 24);
 
-	if (diffSec < 60) return 'just now';
+	if (diffSec < 60) return "just now";
 	if (diffMin < 60) return `${diffMin} min ago`;
-	if (diffHour < 24) return `${diffHour} hour${diffHour > 1 ? 's' : ''} ago`;
-	return `${diffDay} day${diffDay > 1 ? 's' : ''} ago`;
+	if (diffHour < 24) return `${diffHour} hour${diffHour > 1 ? "s" : ""} ago`;
+	return `${diffDay} day${diffDay > 1 ? "s" : ""} ago`;
 }
 
 function StatusBadge({ status }: { status: SessionStatus }) {
 	const colors = STATUS_COLORS[status];
 	return (
-		<span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium ${colors.bg} ${colors.text}`}>
-			<span className={`w-1.5 h-1.5 rounded-full ${colors.dot} ${status === 'creating' ? 'animate-pulse' : ''}`} />
+		<span
+			className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium ${colors.bg} ${colors.text}`}
+		>
+			<span
+				className={`w-1.5 h-1.5 rounded-full ${colors.dot} ${status === "creating" ? "animate-pulse" : ""}`}
+			/>
 			{status.toUpperCase()}
 		</span>
 	);
@@ -63,20 +79,93 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
 		>
 			{copied ? (
 				<>
-					<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-						<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+					<svg
+						className="w-3 h-3"
+						fill="none"
+						viewBox="0 0 24 24"
+						stroke="currentColor"
+						aria-hidden="true"
+					>
+						<path
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							strokeWidth={2}
+							d="M5 13l4 4L19 7"
+						/>
 					</svg>
 					Copied!
 				</>
 			) : (
 				<>
-					<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-						<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+					<svg
+						className="w-3 h-3"
+						fill="none"
+						viewBox="0 0 24 24"
+						stroke="currentColor"
+						aria-hidden="true"
+					>
+						<path
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							strokeWidth={2}
+							d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+						/>
 					</svg>
-					{label || 'Copy'}
+					{label || "Copy"}
 				</>
 			)}
 		</button>
+	);
+}
+
+function ErrorBanner({
+	message,
+	onDismiss,
+}: {
+	message: string;
+	onDismiss: () => void;
+}) {
+	return (
+		<div className="bg-red-900/50 border border-red-700 rounded-lg p-4 flex items-center justify-between gap-4">
+			<div className="flex items-center gap-2 text-red-300">
+				<svg
+					className="w-5 h-5 shrink-0"
+					fill="none"
+					viewBox="0 0 24 24"
+					stroke="currentColor"
+					aria-hidden="true"
+				>
+					<path
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						strokeWidth={2}
+						d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+					/>
+				</svg>
+				<span className="text-sm">{message}</span>
+			</div>
+			<button
+				type="button"
+				onClick={onDismiss}
+				className="text-red-400 hover:text-red-200 transition-colors p-1"
+				aria-label="Dismiss error"
+			>
+				<svg
+					className="w-4 h-4"
+					fill="none"
+					viewBox="0 0 24 24"
+					stroke="currentColor"
+					aria-hidden="true"
+				>
+					<path
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						strokeWidth={2}
+						d="M6 18L18 6M6 6l12 12"
+					/>
+				</svg>
+			</button>
+		</div>
 	);
 }
 
@@ -89,7 +178,7 @@ function SessionCard({
 	onDelete: (id: string) => void;
 	isDeleting: boolean;
 }) {
-	const attachCommand = session.url ? `opencode attach ${session.url}` : '';
+	const attachCommand = session.url ? `opencode attach ${session.url}` : "";
 
 	return (
 		<div className="bg-gray-950 border border-gray-800 rounded-lg p-4 flex flex-col gap-3">
@@ -97,23 +186,61 @@ function SessionCard({
 			<div className="flex items-center justify-between gap-4">
 				<div className="flex items-center gap-3 min-w-0">
 					<span className="text-cyan-400 text-lg">●</span>
-					<span className="text-white font-medium truncate">{session.repo}</span>
+					<span className="text-white font-medium truncate">
+						{session.repo}
+					</span>
 				</div>
 				<div className="flex items-center gap-2 shrink-0">
 					<StatusBadge status={session.status} />
-					{session.url && (
-						<a
-							href={session.url}
-							target="_blank"
-							rel="noopener noreferrer"
-							className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-cyan-600 hover:bg-cyan-500 text-white rounded transition-colors font-medium"
-						>
-							Open Web UI
-							<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-							</svg>
-						</a>
-					)}
+					{session.url &&
+						(session.ready !== false ? (
+							<a
+								href={session.url}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-cyan-600 hover:bg-cyan-500 text-white rounded transition-colors font-medium"
+							>
+								Open Web UI
+								<svg
+									className="w-3 h-3"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+									aria-hidden="true"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+									/>
+								</svg>
+							</a>
+						) : (
+							<span className="inline-flex items-center gap-1 px-3 py-1 text-xs bg-gray-700 text-gray-400 rounded font-medium cursor-not-allowed">
+								<svg
+									className="w-3 h-3 animate-spin"
+									fill="none"
+									viewBox="0 0 24 24"
+									aria-hidden="true"
+								>
+									<circle
+										className="opacity-25"
+										cx="12"
+										cy="12"
+										r="10"
+										stroke="currentColor"
+										strokeWidth="4"
+									/>
+									<path
+										className="opacity-75"
+										fill="currentColor"
+										d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+									/>
+								</svg>
+								Starting...
+							</span>
+						))}
 				</div>
 			</div>
 
@@ -145,7 +272,9 @@ function SessionCard({
 			{session.url && (
 				<div className="flex items-center gap-2 bg-gray-900 rounded px-3 py-2 border border-gray-800">
 					<span className="text-xs text-gray-400 shrink-0">Attach:</span>
-					<code className="text-xs text-cyan-300 font-mono truncate flex-1">{attachCommand}</code>
+					<code className="text-xs text-cyan-300 font-mono truncate flex-1">
+						{attachCommand}
+					</code>
 					<CopyButton text={attachCommand} />
 				</div>
 			)}
@@ -160,16 +289,43 @@ function SessionCard({
 				>
 					{isDeleting ? (
 						<>
-							<svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-								<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-								<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+							<svg
+								className="w-3 h-3 animate-spin"
+								fill="none"
+								viewBox="0 0 24 24"
+								aria-hidden="true"
+							>
+								<circle
+									className="opacity-25"
+									cx="12"
+									cy="12"
+									r="10"
+									stroke="currentColor"
+									strokeWidth="4"
+								/>
+								<path
+									className="opacity-75"
+									fill="currentColor"
+									d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+								/>
 							</svg>
 							Deleting...
 						</>
 					) : (
 						<>
-							<svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-								<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+							<svg
+								className="w-3 h-3"
+								fill="none"
+								viewBox="0 0 24 24"
+								stroke="currentColor"
+								aria-hidden="true"
+							>
+								<path
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									strokeWidth={2}
+									d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+								/>
 							</svg>
 							Delete
 						</>
@@ -187,80 +343,82 @@ export function App() {
 	const promptId = useId();
 
 	// Form state
-	const [repo, setRepo] = useState('');
-	const [githubToken, setGithubToken] = useState('');
-	const [prompt, setPrompt] = useState('');
+	const [repo, setRepo] = useState("");
+	const [githubToken, setGithubToken] = useState("");
+	const [prompt, setPrompt] = useState("");
 
-	// Sessions state
-	const [sessions, setSessions] = useState<Session[]>([]);
-	const [isLoadingSessions, setIsLoadingSessions] = useState(true);
-	const [isCreating, setIsCreating] = useState(false);
+	// Error state
+	const [dismissedError, setDismissedError] = useState<string | null>(null);
 
 	// Delete tracking
 	const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
 
-	// Fetch sessions
-	const fetchSessions = useCallback(async () => {
-		try {
-			const response = await fetch('/api/sessions');
-			if (response.ok) {
-				const data = await response.json();
-				setSessions(data.sessions ?? []);
-			}
-		} catch {
-			// Silently fail on fetch errors
-		} finally {
-			setIsLoadingSessions(false);
-		}
-	}, []);
+	// GET /api/sessions - fetch sessions with 3 second polling
+	const {
+		data: sessionsData,
+		isLoading: isLoadingSessions,
+		error: sessionsError,
+		refetch: refetchSessions,
+	} = useAPI({
+		route: "GET /api/sessions",
+		refetchInterval: 3000,
+	});
 
-	// Initial fetch and polling
-	useEffect(() => {
-		fetchSessions();
-		const interval = setInterval(fetchSessions, 5000);
-		return () => clearInterval(interval);
-	}, [fetchSessions]);
+	const sessions = (sessionsData?.sessions ?? []) as Session[];
+
+	// POST /api/sessions - create session
+	const {
+		invoke: createSessionAPI,
+		isLoading: isCreating,
+		error: createError,
+	} = useAPI("POST /api/sessions");
+
+	// Compute current error
+	const currentError = sessionsError || createError;
+	const showError = currentError && currentError.message !== dismissedError;
+
+	const handleDismissError = useCallback(() => {
+		if (currentError) {
+			setDismissedError(currentError.message);
+		}
+	}, [currentError]);
 
 	const handleCreateSession = useCallback(async () => {
 		if (!repo.trim()) return;
 
-		setIsCreating(true);
 		try {
-			const response = await fetch('/api/sessions', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					repo: repo.trim(),
-					githubToken: githubToken.trim() || undefined,
-					prompt: prompt.trim() || undefined,
-				}),
+			await createSessionAPI({
+				repo: repo.trim(),
+				githubToken: githubToken.trim() || "",
+				prompt: prompt.trim() || undefined,
 			});
 
-			if (response.ok) {
-				// Clear form and refresh
-				setRepo('');
-				setPrompt('');
-				// Keep githubToken for convenience within same session
-				await fetchSessions();
+			// Clear form and refresh
+			setRepo("");
+			setPrompt("");
+			// Keep githubToken for convenience within same session
+			await refetchSessions();
+		} catch {
+			// Error is captured in createError state
+		}
+	}, [repo, githubToken, prompt, createSessionAPI, refetchSessions]);
+
+	const handleDeleteSession = useCallback(
+		async (id: string) => {
+			setDeletingIds((prev) => new Set(prev).add(id));
+			try {
+				await fetch(`/api/sessions/${id}`, { method: "DELETE" });
+				await refetchSessions();
+			} finally {
+				setDeletingIds((prev) => {
+					const next = new Set(prev);
+					next.delete(id);
+					return next;
+				});
 			}
-		} finally {
-			setIsCreating(false);
-		}
-	}, [repo, githubToken, prompt, fetchSessions]);
-
-	const handleDeleteSession = useCallback(async (id: string) => {
-		setDeletingIds((prev) => new Set(prev).add(id));
-		try {
-			await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
-			await fetchSessions();
-		} finally {
-			setDeletingIds((prev) => {
-				const next = new Set(prev);
-				next.delete(id);
-				return next;
-			});
-		}
-	}, [fetchSessions]);
+		},
+		[refetchSessions],
+	);
 
 	return (
 		<div className="text-white flex font-sans justify-center min-h-screen bg-black">
@@ -297,6 +455,14 @@ export function App() {
 					</p>
 				</div>
 
+				{/* Error Banner */}
+				{showError && currentError && (
+					<ErrorBanner
+						message={currentError.message}
+						onDismiss={handleDismissError}
+					/>
+				)}
+
 				{/* Create Session Form */}
 				<div className="bg-black border border-gray-800 rounded-lg p-6 shadow-2xl flex flex-col gap-4">
 					<h2 className="text-xl font-medium text-white">Create New Session</h2>
@@ -321,7 +487,10 @@ export function App() {
 						{/* GitHub Token input */}
 						<div className="flex flex-col gap-1.5">
 							<label htmlFor={tokenId} className="text-sm text-gray-400">
-								GitHub Token <span className="text-gray-600">(optional, for private repos)</span>
+								GitHub Token{" "}
+								<span className="text-gray-600">
+									(optional, for private repos)
+								</span>
 							</label>
 							<input
 								id={tokenId}
@@ -364,16 +533,43 @@ export function App() {
 							>
 								{isCreating ? (
 									<>
-										<svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-											<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-											<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+										<svg
+											className="w-4 h-4 animate-spin"
+											fill="none"
+											viewBox="0 0 24 24"
+											aria-hidden="true"
+										>
+											<circle
+												className="opacity-25"
+												cx="12"
+												cy="12"
+												r="10"
+												stroke="currentColor"
+												strokeWidth="4"
+											/>
+											<path
+												className="opacity-75"
+												fill="currentColor"
+												d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+											/>
 										</svg>
 										Creating...
 									</>
 								) : (
 									<>
-										<svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-											<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+										<svg
+											className="w-4 h-4"
+											fill="none"
+											viewBox="0 0 24 24"
+											stroke="currentColor"
+											aria-hidden="true"
+										>
+											<path
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												strokeWidth={2}
+												d="M12 4v16m8-8H4"
+											/>
 										</svg>
 										Create Session
 									</>
@@ -389,9 +585,25 @@ export function App() {
 						<h2 className="text-xl font-medium text-white">Active Sessions</h2>
 						{isLoadingSessions && (
 							<span className="text-xs text-gray-500 flex items-center gap-1">
-								<svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-									<circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-									<path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+								<svg
+									className="w-3 h-3 animate-spin"
+									fill="none"
+									viewBox="0 0 24 24"
+									aria-hidden="true"
+								>
+									<circle
+										className="opacity-25"
+										cx="12"
+										cy="12"
+										r="10"
+										stroke="currentColor"
+										strokeWidth="4"
+									/>
+									<path
+										className="opacity-75"
+										fill="currentColor"
+										d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+									/>
 								</svg>
 								Refreshing...
 							</span>
@@ -401,12 +613,25 @@ export function App() {
 					{sessions.length === 0 ? (
 						<div className="bg-gray-950 border border-gray-800 rounded-lg p-8 text-center">
 							<div className="text-gray-500 mb-2">
-								<svg className="w-12 h-12 mx-auto mb-3 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-									<path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+								<svg
+									className="w-12 h-12 mx-auto mb-3 opacity-50"
+									fill="none"
+									viewBox="0 0 24 24"
+									stroke="currentColor"
+									aria-hidden="true"
+								>
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={1}
+										d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+									/>
 								</svg>
 							</div>
 							<p className="text-gray-400 text-sm">No active sessions</p>
-							<p className="text-gray-600 text-xs mt-1">Create a new session to get started</p>
+							<p className="text-gray-600 text-xs mt-1">
+								Create a new session to get started
+							</p>
 						</div>
 					) : (
 						<div className="flex flex-col gap-3">
@@ -424,7 +649,7 @@ export function App() {
 
 				{/* Footer */}
 				<div className="text-center text-xs text-gray-600 py-4">
-					Sessions auto-refresh every 5 seconds
+					Sessions auto-refresh every 3 seconds
 				</div>
 			</div>
 		</div>
